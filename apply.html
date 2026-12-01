@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TIN Application – IRC</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<main class="wrap">
+  <h1 id="form-title">TIN Application</h1>
+  <p class="lead" id="form-sub"></p>
+  <p class="small muted">Fields marked <span style="color:var(--red)">*</span> are compulsory. Incomplete applications will not be processed.</p>
+  <div id="form-root"></div>
+</main>
+<script src="assets/js/config.js"></script>
+<script>if (window.TIN_CONFIG.SUPABASE_URL) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');</script>
+<script src="assets/js/common.js"></script>
+<script src="assets/js/forms-schema.js"></script>
+<script src="assets/js/api.js"></script>
+<script>U.chrome();</script>
+<script src="assets/js/form.js"></script>
+</body>
+</html>

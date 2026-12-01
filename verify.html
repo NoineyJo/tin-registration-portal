@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verify a Taxpayer Registration Certificate – IRC</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<main class="wrap">
+  <h1>Verify a Taxpayer Registration Certificate</h1>
+  <p class="lead">Enter the certificate number printed under the barcode to confirm the certificate was issued by the IRC through this system.</p>
+  <form class="card" id="f" style="max-width:620px">
+    <div class="fgrid"><div class="f full"><label for="c">Certificate number</label><input type="text" id="c" inputmode="numeric" required></div></div>
+    <div class="actions" style="margin-top:16px"><button class="btn primary" type="submit">Verify</button></div>
+  </form>
+  <div id="out" style="max-width:620px;margin-top:16px"></div>
+</main>
+<script src="assets/js/config.js"></script>
+<script>if (window.TIN_CONFIG.SUPABASE_URL) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');</script>
+<script src="assets/js/common.js"></script>
+<script src="assets/js/forms-schema.js"></script>
+<script src="assets/js/api.js"></script>
+<script>
+U.chrome();
+async function go() {
+  const out = U.$('#out'); out.innerHTML = '<span class="spinner"></span>';
+  try {
+    const r = await API.verifyCertificate(U.$('#c').value);
+    out.innerHTML = r ? `<div class="alert ok"><b>Valid certificate</b><br>
+        Certificate no.: ${U.esc(r.certificate_no)}<br>TIN: <b>${U.esc(r.tin)}</b><br>Name: ${U.esc(r.name)}<br>
+        Issued: ${U.fmtDate(r.issued_at, true)} by ${U.esc(r.authority)}</div>
+        <p class="small muted">Check that these details match the printed certificate exactly.</p>`
+      : '<div class="alert err"><b>Not found.</b> No issued certificate matches this number. Contact the IRC if you were given this certificate.</div>';
+  } catch (err) { out.innerHTML = `<div class="alert err">${U.esc(err.message)}</div>`; }
+}
+U.$('#f').addEventListener('submit', e => { e.preventDefault(); go(); });
+const c = U.qs('c'); if (c) { U.$('#c').value = c; go(); }
+</script>
+</body>
+</html>

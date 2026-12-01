@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check application status – IRC</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<main class="wrap">
+  <h1>Check application status</h1>
+  <p class="lead">Enter the reference number you received when you applied and the e-mail address on the application.</p>
+  <form class="card" id="f" style="max-width:620px">
+    <div class="fgrid">
+      <div class="f full"><label for="ref">Reference number</label><input type="text" id="ref" required placeholder="e.g. TIN2-2026-000123" autocomplete="off"></div>
+      <div class="f full"><label for="email">E-mail address</label><input type="email" id="email" required></div>
+    </div>
+    <div class="actions" style="margin-top:16px"><button class="btn primary" type="submit">Check status</button></div>
+  </form>
+  <div id="out" style="max-width:620px;margin-top:16px"></div>
+</main>
+<script src="assets/js/config.js"></script>
+<script>if (window.TIN_CONFIG.SUPABASE_URL) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');</script>
+<script src="assets/js/common.js"></script>
+<script src="assets/js/forms-schema.js"></script>
+<script src="assets/js/api.js"></script>
+<script>
+U.chrome();
+const ref = U.qs('ref'); if (ref) U.$('#ref').value = ref;
+U.$('#f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const out = U.$('#out'); out.innerHTML = '<span class="spinner"></span>';
+  try {
+    const r = await API.getStatus(U.$('#ref').value, U.$('#email').value);
+    if (!r) { out.innerHTML = '<div class="alert err">No application found with that reference number and e-mail address.</div>'; return; }
+    const steps = ['submitted', 'under_review', 'verified', 'issued'];
+    const idx = r.status === 'info_requested' ? 1 : steps.indexOf(r.status);
+    out.innerHTML = `<div class="card">
+      <p style="margin-top:0"><b>${U.esc(r.reference_no)}</b> · ${U.esc(U.typeLabel(r.app_type))}<br>${U.esc(r.applicant_name)}</p>
+      <p>Status: ${U.badge(r.status)}</p>
+      ${r.status !== 'rejected' ? `<ol class="stepper">${['Submitted', 'Under review', 'Verified', 'TIN issued'].map((s, i) =>
+        `<li class="${i < idx ? 'done' : i === idx ? 'current' : ''}">${s}</li>`).join('')}</ol>` : ''}
+      ${r.status === 'issued' ? `<div class="alert ok">Your TIN is <b style="font-size:18px">${U.esc(r.tin)}</b><br>Certificate number: ${U.esc(r.certificate_no)}</div>` : ''}
+      ${r.applicant_message ? `<div class="alert ${r.status === 'rejected' ? 'err' : 'info'}"><b>Message from IRC:</b><br>${U.esc(r.applicant_message).replace(/\n/g, '<br>')}</div>` : ''}
+      ${r.status === 'info_requested' ? '<p class="small">Please reply by e-mail or visit your nearest IRC office with the requested information, quoting your reference number.</p>' : ''}
+      <p class="small muted">Submitted ${U.fmtDateTime(r.submitted_at)} · Last updated ${U.fmtDateTime(r.updated_at)}</p></div>`;
+  } catch (err) { out.innerHTML = `<div class="alert err">${U.esc(err.message)}</div>`; }
+});
+</script>
+</body>
+</html>

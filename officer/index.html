@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Officer dashboard – TIN Registration</title>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<main class="wrap" style="max-width:1240px">
+  <!-- sign in -->
+  <section id="login" class="hidden">
+    <h1>Officer sign-in</h1>
+    <form class="card" id="login-form" style="max-width:440px">
+      <div class="fgrid">
+        <div class="f full"><label for="em">E-mail</label><input type="email" id="em" required autocomplete="username"></div>
+        <div class="f full"><label for="pw">Password</label><input type="password" id="pw" required autocomplete="current-password" style="font:inherit;padding:9px 10px;border:1px solid #bfc2cc;border-radius:7px"></div>
+      </div>
+      <div id="login-msg"></div>
+      <div class="actions" style="margin-top:14px"><button class="btn primary" type="submit">Sign in</button></div>
+      <p class="small muted demo-only hidden">Demo mode: password <b>demo1234</b>. E-mail starting with <b>officer</b> = review officer,
+        <b>supervisor</b> = can issue TINs, <b>admin</b> = both.</p>
+    </form>
+  </section>
+
+  <!-- list -->
+  <section id="list" class="hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <h1 style="margin-bottom:0">TIN applications</h1>
+      <div class="small muted" id="who"></div>
+    </div>
+    <div class="toolbar">
+      <div class="chips" id="chips"></div>
+      <select id="ftype"><option value="">All types</option><option value="individual">Individual (TIN2)</option><option value="non_individual">Non-individual (TIN1)</option></select>
+      <input type="search" id="q" placeholder="Search name, reference, e-mail, TIN" style="flex:1;min-width:220px">
+      <button class="btn sm" id="refresh">Refresh</button>
+      <button class="btn sm" id="export">Export CSV</button>
+      <button class="btn sm demo-only hidden" id="seed">Load sample data</button>
+    </div>
+    <div class="card" style="padding:0;overflow:auto"><table class="data" id="tbl"></table></div>
+  </section>
+
+  <!-- detail -->
+  <section id="detail" class="hidden"></section>
+</main>
+<div id="modal-root"></div>
+<script src="../assets/js/config.js"></script>
+<script>if (window.TIN_CONFIG.SUPABASE_URL) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');</script>
+<script src="../assets/js/common.js"></script>
+<script src="../assets/js/forms-schema.js"></script>
+<script src="../assets/js/api.js"></script>
+<script>U.chrome({ officer: true });</script>
+<script src="../assets/js/officer.js"></script>
+</body>
+</html>

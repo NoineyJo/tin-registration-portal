@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Taxpayer Registration Certificate</title>
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  @page { size: A4 landscape; margin: 0; }
+  body { background:#777; }
+  .toolbar-top { max-width:297mm; margin:14px auto; display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+  .toolbar-top .note { color:#fff; font-size:13px }
+  .sheet { width:297mm; height:210mm; margin:0 auto 30px; background:#fff; position:relative; overflow:hidden;
+           padding:10mm 18mm 10mm; display:flex; flex-direction:column; font-family: Arial, Helvetica, sans-serif; color:#000; box-shadow:0 4px 30px rgba(0,0,0,.4) }
+  .logos { display:flex; justify-content:center; align-items:flex-end; gap:8mm; height:26mm; margin-left:40%; }
+  .logos img { max-height:25mm; max-width:60mm }
+  .logos .ph { width:26mm; height:26mm; border:1px dashed #bbb; color:#999; font-size:8pt; display:flex; align-items:center; justify-content:center; text-align:center }
+  .titlebar { background:#000; color:#fff; font-size:25pt; font-weight:700; letter-spacing:.5px; padding:3mm 8mm; margin:3mm 0 6mm; }
+  .rows { display:grid; grid-template-columns:72mm 1fr; row-gap:4mm; font-size:13pt; }
+  .rows .k { font-weight:700; font-size:11.5pt; padding-top:1.2mm }
+  .rows .v { font-size:15pt; white-space:pre-line; line-height:1.18 }
+  .stmt { font-weight:700; font-size:10pt; margin-top:0; margin-bottom:3mm; max-width:150mm }
+  .bottom { margin-top:auto; display:flex; justify-content:space-between; align-items:flex-end; gap:10mm }
+  .certno { margin-top:4mm; display:flex; align-items:center; gap:8mm; font-weight:700; font-size:11pt }
+  .certno .num { font-size:16pt }
+  .seal { text-align:center }
+  .seal .box { width:88mm; height:40mm; border:1px solid #999; margin-top:2mm; display:flex; flex-direction:column; justify-content:flex-end; padding:3mm; font-size:8.5pt; color:#333; text-align:left }
+  .seal b { font-size:11pt }
+  .verify { font-size:8pt; color:#444; margin-top:2mm }
+  .wm { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none }
+  .wm span { transform:rotate(-24deg); font-size:64pt; font-weight:900; color:rgba(200,0,0,.13); border:8px solid rgba(200,0,0,.13); padding:6mm 14mm; white-space:nowrap }
+  @media print { body{background:#fff} .toolbar-top{display:none} .sheet{margin:0; box-shadow:none} }
+</style>
+</head>
+<body>
+<div class="toolbar-top no-print">
+  <button class="btn primary" id="print" disabled>Print certificate</button>
+  <a class="btn" href="index.html">Back to dashboard</a>
+  <span class="note">Print on A4 landscape with margins set to "None", then stamp and sign in the seal box.</span>
+</div>
+<div id="root"><p style="color:#fff;text-align:center">Loading…</p></div>
+
+<script src="../assets/js/config.js"></script>
+<script>if (window.TIN_CONFIG.SUPABASE_URL) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');</script>
+<script src="../assets/js/common.js"></script>
+<script src="../assets/js/forms-schema.js"></script>
+<script src="../assets/js/api.js"></script>
+<script src="../assets/js/code39.js"></script>
+<script>
+(async function () {
+  const C = window.TIN_CONFIG, root = U.$('#root');
+  try {
+    const off = await API.currentOfficer();
+    if (!off) { root.innerHTML = '<div class="wrap"><div class="alert err">Please <a href="index.html">sign in</a> first.</div></div>'; return; }
+    const a = await API.getApplication(U.qs('id'));
+    if (a.status !== 'issued') { root.innerHTML = '<div class="wrap"><div class="alert err">A certificate is only available after the TIN has been issued.</div></div>'; return; }
+    const test = U.demo || C.ENVIRONMENT !== 'production';
+    const verifyUrl = U.url('verify.html') + '?c=' + encodeURIComponent(a.certificate_no);
+    document.title = 'TIN Certificate ' + a.tin + ' – ' + a.cert_name;
+    root.innerHTML = `<div class="sheet">
+      ${test ? '<div class="wm"><span>SPECIMEN – TEST SYSTEM</span></div>' : ''}
+      <div class="logos">
+        <img src="../assets/img/png-crest.png" alt="" onerror="this.outerHTML='<div class=ph>PNG crest<br>(add assets/img/png-crest.png)</div>'">
+        <img src="../assets/img/irc-logo.png" alt="" onerror="this.outerHTML='<div class=ph>IRC logo<br>(add assets/img/irc-logo.png)</div>'">
+      </div>
+      <div class="titlebar">TAXPAYER REGISTRATION CERTIFICATE</div>
+      <div class="rows">
+        <div class="k">Taxpayer Identification Number:</div><div class="v">${U.esc(a.tin)}</div>
+        <div class="k">Name of Business/Individual:</div><div class="v">${U.esc(a.cert_name)}</div>
+        <div class="k">Registered Address:</div><div class="v">${U.esc(a.cert_address)}</div>
+        <div class="k">Nature of Business /<br>Individual Situation:</div><div class="v">${U.esc(a.cert_nature)}</div>
+        <div class="k">Issuing Authority:</div><div class="v">${U.esc(a.cert_authority)}</div>
+        <div class="k">Date of issuance:</div><div class="v">${U.esc(U.fmtDate(a.issued_at, true))}</div>
+      </div>
+      <div class="bottom">
+        <div>
+          <div class="stmt">This certificate represents the sole and only registration as a taxpayer and supersedes all prior registration documentation.</div>
+          <div class="stmt">The taxpayer is responsible for notifying the Internal Revenue Commission of any changes to the above information.</div>
+          <div class="certno"><span>Certificate Number:</span><span class="num">${U.esc(a.certificate_no)}</span>${Code39.svg(a.certificate_no, { height: 46, module: 1.25, text: true })}</div>
+          <div class="verify">Verify this certificate at ${U.esc(verifyUrl)}</div>
+        </div>
+        <div class="seal"><b>SEAL OF ISSUING AUTHORITY</b>
+          <div class="box">Approved by: ${U.esc(a.issued_by_name || '')}<br>Date: ${U.esc(U.fmtDate(a.issued_at))}</div></div>
+      </div>
+    </div>`;
+    const p = U.$('#print'); p.disabled = false;
+    p.onclick = async () => { try { await API.logPrint(a.id); } catch {} window.print(); };
+  } catch (e) { root.innerHTML = `<div class="wrap"><div class="alert err">${U.esc(e.message)}</div></div>`; }
+})();
+</script>
+</body>
+</html>
