@@ -1,0 +1,6 @@
+bridge/.env
+bridge/config.mjs
+bridge/data/
+bridge/inbox/
+bridge/outbox/
+bridge/node_modules/

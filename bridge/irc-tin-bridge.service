@@ -1,0 +1,20 @@
+[Unit]
+Description=IRC TIN portal - core tax bridge (SIGTAS copy, duplicate checks, batch files)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ircbridge
+WorkingDirectory=/opt/irc-bridge
+ExecStart=/usr/bin/node --env-file=/opt/irc-bridge/.env src/bridge.mjs
+Restart=always
+RestartSec=30
+# hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/irc-bridge/data /opt/irc-bridge/inbox /opt/irc-bridge/outbox
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

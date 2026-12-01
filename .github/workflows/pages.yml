@@ -43,9 +43,15 @@ jobs:
           };
           EOF
 
+      # Publish only the website (not bridge/, supabase/ or docs/)
+      - name: Collect site files
+        run: |
+          mkdir _site
+          cp -r index.html apply.html status.html verify.html assets officer _site/
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

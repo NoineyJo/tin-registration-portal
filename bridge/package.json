@@ -1,0 +1,21 @@
+{
+  "name": "irc-core-tax-bridge",
+  "version": "1.1.0",
+  "description": "Links the IRC TIN portal to SIGTAS via the isolated server: duplicate checks against the daily SIGTAS extract, nightly batch file, next-day TIN matching",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/bridge.mjs",
+    "check": "node --env-file=.env src/bridge.mjs --check",
+    "export": "node --env-file=.env src/bridge.mjs --export",
+    "reconcile": "node --env-file=.env src/bridge.mjs --reconcile"
+  },
+  "optionalDependencies": {
+    "oracledb": "^6.6.0",
+    "mssql": "^11.0.1",
+    "pg": "^8.13.0"
+  }
+}

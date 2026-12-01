@@ -112,6 +112,9 @@ table.data tr.click{cursor:pointer} table.data tr.click:hover td{background:#fff
 .s-verified{background:#dff3e6;color:#1f7a3f}
 .s-rejected{background:#fde0e2;color:#9a1020}
 .s-issued{background:#111;color:var(--gold)}
+.s-issuing{background:#e6e0ff;color:#4a2c9a}
+.linkbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:10px 0}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:#bbb}.dot.on{background:var(--ok)}.dot.off{background:var(--red)}
 
 /* officer */
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}

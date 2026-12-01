@@ -22,10 +22,14 @@
 -- ---------------------------------------------------------------------
 create table if not exists public.sms_settings (
   status   text primary key
-           check (status in ('submitted','under_review','info_requested','verified','rejected','issued')),
+           check (status in ('submitted','under_review','info_requested','verified','rejected','issuing','issued')),
   enabled  boolean not null default true,
   template text not null
 );
+
+alter table public.sms_settings drop constraint if exists sms_settings_status_check;
+alter table public.sms_settings add constraint sms_settings_status_check
+  check (status in ('submitted','under_review','info_requested','verified','rejected','issuing','issued'));
 
 insert into public.sms_settings (status, enabled, template) values
  ('submitted',      true, 'IRC PNG: We received your TIN application {ref}. Track it at {status_url}'),
@@ -33,6 +37,7 @@ insert into public.sms_settings (status, enabled, template) values
  ('info_requested', true, 'IRC PNG: More information is needed for TIN application {ref}. See {status_url}'),
  ('verified',       true, 'IRC PNG: Your TIN application {ref} has been verified and is awaiting final approval.'),
  ('rejected',       true, 'IRC PNG: TIN application {ref} was not approved. Reason: {status_url}'),
+ ('issuing',        false, 'IRC PNG: Your TIN application {ref} has been approved and is being registered. We will text your TIN shortly.'),
  ('issued',         true, 'IRC PNG: Your TIN is {tin} (certificate {cert}). Collect your certificate from {authority} or check your e-mail.')
 on conflict (status) do nothing;
 
@@ -114,6 +119,10 @@ declare
 begin
   if tg_op = 'UPDATE' and new.status is not distinct from old.status then
     return new;
+  end if;
+  -- a failed core-system registration returns the application to 'verified': don't text again
+  if tg_op = 'UPDATE' and old.status = 'issuing' then
+    if new.status <> 'issued' then return new; end if;
   end if;
   select * into s from sms_settings where status = new.status;
   if not found or not s.enabled then return new; end if;

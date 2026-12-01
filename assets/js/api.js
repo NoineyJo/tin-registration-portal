@@ -47,7 +47,12 @@
           sb.from('notifications').select('*').eq('application_id', id).order('created_at'),
         ]);
         const names = Object.fromEntries((officers.data || []).map(o => [o.user_id, o.full_name]));
+        const [pdup, batch] = await Promise.all([
+          sb.rpc('portal_duplicates', { p_id: id }),
+          app.batch_id ? sb.from('registration_batches').select('batch_no,exported_at').eq('id', app.batch_id).single() : Promise.resolve({ data: null }),
+        ]);
         return { ...app, documents: ok(docs), audit: ok(audit), notifications: sms.error ? [] : sms.data,
+          portal_duplicates: pdup.error ? [] : pdup.data, batch: batch.data,
           verified_by_name: names[app.verified_by], issued_by_name: names[app.issued_by] };
       },
       async documentUrl(doc) { return ok(await sb.storage.from('poi-documents').createSignedUrl(doc.storage_path, 300)).signedUrl; },
@@ -57,8 +62,11 @@
       },
       async issueTin(id, cert) {
         return ok(await sb.rpc('issue_tin', { p_id: id, p_name: cert.name, p_address: cert.address,
-          p_nature: cert.nature, p_authority: cert.authority }));
+          p_nature: cert.nature, p_authority: cert.authority, p_tin: cert.tin || null, p_override_reason: cert.override || null }));
       },
+      async integrationStatus() { return ok(await sb.rpc('integration_status')); },
+      async requestCoreCheck(id) { ok(await sb.rpc('request_core_check', { p_id: id })); },
+      async returnFromBatch(id, reason) { ok(await sb.rpc('return_from_batch', { p_id: id, p_reason: reason })); },
       async logPrint(id) { await sb.rpc('log_certificate_print', { p_id: id }); },
       async resendSms(notificationId, recipient) { ok(await sb.rpc('resend_sms', { p_notification_id: notificationId, p_recipient: recipient || null })); },
     };
@@ -72,6 +80,18 @@
     let db = load() || fresh();
     db.sms = db.sms || [];
     // Simulates the database trigger + sender: messages are logged, NOT really sent in demo mode.
+    // same rules as portal_duplicates() in the database
+    const idn = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const nk = v => String(v || '').toLowerCase().replace(/\b(limited|ltd|incorporated|inc|pty|the|and)\b/g, '').replace(/[^a-z0-9]/g, '');
+    const portalDups = a => db.apps.filter(o => o.id !== a.id && o.app_type === a.app_type).map(o => {
+      const x = a.data, y = o.data, m = [];
+      const eq = (k, l, f = idn) => { if (f(x[k]) && f(x[k]) === f(y[k])) m.push(l); };
+      if (a.app_type === 'individual') {
+        eq('nid_no', 'National ID'); eq('passport_no', 'Passport'); eq('dl_no', "Driver's licence");
+        if (x.dob && x.dob === y.dob && nk(x.last_name) === nk(y.last_name) && nk(x.first_name) === nk(y.first_name)) m.push('Name + date of birth');
+      } else { eq('extract_no', 'Company extract no.'); eq('cert_reg_no', 'Certificate of incorporation no.'); eq('registered_name', 'Registered name', nk); }
+      return m.length ? { id: o.id, reference_no: o.reference_no, applicant_name: o.applicant_name, status: o.status, tin: o.tin, matched_on: m.join(', ') } : null;
+    }).filter(Boolean);
     const queueSms = app => {
       const base = (window.U && U.url('')) ? U.url('').replace(/\/$/, '') : '';
       const n = window.SMS.build(app, base);
@@ -139,7 +159,7 @@
         need(); const a = db.apps.find(x => x.id === id); if (!a) throw new Error('Application not found');
         return delay({ ...a, documents: db.docs.filter(d => d.application_id === id), audit: db.audit.filter(x => x.application_id === id),
           verified_by_name: a.verified_by_name, issued_by_name: a.issued_by_name,
-          notifications: db.sms.filter(x => x.application_id === id) });
+          notifications: db.sms.filter(x => x.application_id === id), portal_duplicates: portalDups(a), core_dup_status: 'pending' });
       },
       async resendSms(nid, recipient) {
         const o = need(); const n = db.sms.find(x => x.id === nid);
@@ -166,8 +186,13 @@
         if (status !== from) queueSms(a);
         save();
       },
+      async integrationStatus() { need(); return { tin_source: 'local', demo: true, bridge_last_seen: null }; },
+      async requestCoreCheck() { throw new Error('Demo mode: there is no SIGTAS link. Duplicate checks against SIGTAS run once the core tax bridge is installed.'); },
+      async returnFromBatch() { throw new Error('Not available in demo mode'); },
       async issueTin(id, cert) {
         const o = need(); const a = db.apps.find(x => x.id === id);
+        if (!cert.override && portalDups(a).some(d => d.status === 'issued' || d.status === 'issuing'))
+          throw new Error('Another application for the same person / entity already has a TIN in this portal. Review the duplicates, or give an override reason.');
         if (!['supervisor', 'admin'].includes(o.role)) throw new Error('Only a supervisor can issue a TIN');
         if (a.status !== 'verified') throw new Error('Application must be verified before a TIN is issued');
         if (a.verified_by === o.id && o.role !== 'admin') throw new Error('The officer who verified the application cannot also issue the TIN');

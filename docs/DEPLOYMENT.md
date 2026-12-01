@@ -95,7 +95,26 @@ Each message is tried up to 3 times. Officers see every message, its delivery st
 
 **Applications from the mobile app:** the trigger works on the `applications` table, so mobile-app applications get SMS too, as long as their data includes `sms_opt_in` and `sms_mobile` (or the `phone` column is filled).
 
-### 4. Test checklist
+### 4. Link to SIGTAS (duplicate checks and TIN registration)
+IRC's chosen process: the portal never writes to SIGTAS directly.
+1. Each day's **SIGTAS registration extract** is loaded onto an **isolated server**. Every new portal application is checked against it, and against the other portal applications, for duplicates.
+2. When a supervisor **approves** an application, it goes into that evening's **batch file**. The file is uploaded to SIGTAS overnight. SIGTAS runs its own checks, creates the TIN and **prints the certificate**.
+3. The **next day's extract** is matched against the previous day's batch. The TIN is recorded in the portal and the taxpayer is texted. Applications not found are flagged for officers.
+
+The **core tax bridge** in the `bridge/` folder does all of this on the isolated server. Setup steps for ICT are in **[bridge/README.md](../bridge/README.md)**. To switch the portal over once the bridge is running:
+```sql
+update public.integration_config set value = 'batch' where key = 'tin_source';
+```
+| `tin_source` | Behaviour |
+|---|---|
+| `local` (default) | Testing only: the portal generates TINs itself. |
+| `batch` | **IRC plan**: approve → nightly SIGTAS batch → TIN from the next-day extract. Approval is blocked if the SIGTAS duplicate check hasn't passed, unless an override reason is recorded. |
+| `manual` | The supervisor registers the taxpayer in SIGTAS by hand and types the TIN in. The bridge then checks that TIN exists in the next extract. |
+| `core` | Not used: direct registration in the core system. |
+
+Officers see the link status at the top of the dashboard (connected or not, the extract date, tonight's batch count, and applications waiting for the extract). Each application has a **Duplicate checks** panel with **Check SIGTAS again**, and a filter for **Awaiting SIGTAS**. When the TIN comes from SIGTAS, the official certificate is the one SIGTAS prints. The portal's certificate page stays available as a copy.
+
+### 5. Test checklist
 - [ ] Submit one individual and one enterprise application, each with PDF and JPG uploads.
 - [ ] Check the status page with the correct e-mail address and with a wrong one (the wrong one must show nothing).
 - [ ] Officer: start a review, request information (check the message appears on the status page), resume, then verify.
@@ -103,6 +122,7 @@ Each message is tried up to 3 times. Officers see every message, its delivery st
 - [ ] Print the certificate on A4 landscape and scan the barcode.
 - [ ] Verify the certificate number on `verify.html`.
 - [ ] Sign in with a Supabase user who is *not* in `officers` (must be refused).
+- [ ] SIGTAS link: load a test extract, submit an application for a taxpayer who is in the extract (it must show "Possible duplicate"), approve a new one, run `--export`, then load an extract that contains its PORTAL_REF. It must become "TIN issued" with the SIGTAS TIN.
 - [ ] SMS: with `SMS_PROVIDER=log`, check that one message per status change appears as "sent" on the officer screen. Then switch to the real gateway and confirm a test phone receives the messages. Try a landline number (it must be rejected) and one opted-out application ("skipped").
 
 ## Part B – Moving to production on the IRC website
@@ -111,8 +131,8 @@ Each message is tried up to 3 times. Officers see every message, its delivery st
 |---|---|
 | **Hosting the pages** | The portal is static files, so copy everything except `supabase/`, `docs/` and `.github/` to the IRC web server (for example `https://www.irc.gov.pg/tin/`), or point a sub-domain such as `tin.irc.gov.pg` at it. Set `ENVIRONMENT: 'production'` and `PUBLIC_BASE_URL` in `assets/js/config.js`. HTTPS is mandatory. |
 | **Database location / data sovereignty** | Taxpayer data is sensitive. Confirm with IRC ICT and legal whether a cloud-hosted database is acceptable. If not, Supabase can be **self-hosted** on IRC or PNG government servers (Docker), and the same `schema.sql` and site work unchanged. |
-| **TIN numbering** | **Critical.** The test sequences (individual TINs from `100000001`, enterprise TINs from `500000001`, certificates from `130000001`) are placeholders. Before go-live, either change `next_tin()` to use IRC's real TIN format and check digit, starting above the highest TIN already issued, or (preferred) have it request the TIN from IRC's core tax administration system so there is one source of truth. |
-| **Duplicate checks** | Officers should search the core tax system for an existing TIN before verifying. This step is on the checklist. It can be automated later through an API. |
+| **TIN numbering** | Solved by the SIGTAS batch process (A.4): SIGTAS creates every TIN. Set `tin_source = 'batch'` before go-live. The portal's own numbering is for testing only. |
+| **Duplicate checks** | Automated against the daily SIGTAS extract on the isolated server (A.4), and between portal applications. |
 | **Official artwork** | Add the official PNG crest and IRC logo to `assets/img/`. The printed certificate still gets the physical seal and signature in the seal box. |
 | **SMS notifications** | Already built (see A.3). For production, sign a bulk SMS agreement with Digicel or Vodafone PNG, register the sender name, budget for about 4–6 messages per application, and change `portal_url` to the IRC address. |
 | **E-mail notifications** | Optional: an e-mail channel can reuse the same `notifications` outbox. |

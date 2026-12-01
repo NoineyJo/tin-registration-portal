@@ -28,10 +28,29 @@
   }
 
   // ------------------------------------------------------------ list
+  let link = null;
+  const MODE = { local: 'Test numbering (portal)', batch: 'SIGTAS overnight batch', core: 'Direct to core system', manual: 'TIN typed in from SIGTAS' };
+  async function loadLink() {
+    try { link = await API.integrationStatus(); } catch { link = null; }
+    const el = U.$('#linkbar'); if (!el) return;
+    if (!link) { el.classList.add('hidden'); return; }
+    const seen = link.bridge_last_seen ? new Date(link.bridge_last_seen) : null;
+    const on = seen && (Date.now() - seen) < 10 * 60 * 1000;
+    let info = {}; try { info = JSON.parse(link.bridge_info || '{}'); } catch {}
+    const copy = info.copy_loaded;
+    el.classList.remove('hidden');
+    el.innerHTML = link.demo
+      ? '<span class="dot"></span> <b>SIGTAS link:</b> not available in demo mode'
+      : `<span class="dot ${on ? 'on' : 'off'}"></span> <b>SIGTAS link:</b> ${on ? 'connected' : seen ? 'NOT CONNECTED – last seen ' + U.fmtDateTime(seen) : 'not installed'}
+        · Mode: <b>${U.esc(MODE[link.tin_source] || link.tin_source)}</b>
+        ${copy ? `· SIGTAS copy: ${U.esc(String(copy.rows))} records, extract ${U.esc(U.fmtDate(copy.extract_date))}` : ''}
+        ${link.tin_source === 'batch' ? `· Tonight's batch: <b>${link.awaiting_batch}</b> · Awaiting extract: <b>${link.awaiting_extract}</b>${link.not_found ? ` · <span style="color:var(--red)">Not found in SIGTAS: <b>${link.not_found}</b></span>` : ''}` : ''}
+        ${link.last_batch ? `· Last batch ${U.esc(link.last_batch.batch_no)} (${link.last_batch.rows}) ${U.fmtDateTime(link.last_batch.exported_at)}` : ''}`;
+  }
   const FILTERS = [['open', 'Open'], ['submitted', 'New'], ['under_review', 'Under review'], ['info_requested', 'Info requested'],
-    ['verified', 'Ready to issue'], ['issued', 'Issued'], ['rejected', 'Rejected'], ['all', 'All']];
+    ['verified', 'Ready to issue'], ['issuing', 'Awaiting SIGTAS'], ['issued', 'Issued'], ['rejected', 'Rejected'], ['all', 'All']];
   async function loadList() {
-    show('list');
+    show('list'); loadLink();
     U.$('#tbl').innerHTML = '<tr><td><span class="spinner"></span> Loading…</td></tr>';
     try { apps = await API.listApplications(); } catch (e) { U.$('#tbl').innerHTML = `<tr><td class="alert err">${U.esc(e.message)}</td></tr>`; return; }
     drawList();
@@ -76,18 +95,22 @@
     if (st === 'info_requested') actions = btn('under_review', 'Information received – resume review', 'dark') + btn('rejected', 'Reject', 'danger');
     if (st === 'verified') actions = (canIssue() ? `<button class="btn primary" id="issue">Issue TIN &amp; certificate</button>` : '<span class="small muted">Waiting for a supervisor to issue the TIN.</span>') + btn('under_review', 'Send back to review');
     if (st === 'rejected' && canIssue()) actions = btn('under_review', 'Re-open application');
+    if (st === 'issuing') actions = '<span class="small">Approved – waiting for SIGTAS. The TIN is recorded automatically when it appears in the SIGTAS extract.</span>'
+      + (canIssue() ? ` <button class="btn danger" id="unbatch">Take out of SIGTAS process</button>` : '');
     if (st === 'issued') actions = `<a class="btn primary" href="certificate.html?id=${encodeURIComponent(a.id)}" target="_blank">View / print certificate</a>`;
 
     el.innerHTML = `<p><a href="#" class="btn sm">← All applications</a></p>
       <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><h1 style="margin:0">${U.esc(a.applicant_name)}</h1>${U.badge(st)}</div>
       <p class="muted">${U.esc(a.reference_no)} · ${U.esc(U.typeLabel(a.app_type))} · Reason: ${U.esc(U.display(S.sections[0].fields[0], a.reason))} · Submitted ${U.fmtDateTime(a.submitted_at)}</p>
       ${a.tin ? `<div class="alert ok">TIN <b style="font-size:18px">${U.esc(a.tin)}</b> · Certificate ${U.esc(a.certificate_no)} · issued ${U.fmtDateTime(a.issued_at)} by ${U.esc(a.issued_by_name || '')}</div>` : ''}
+      ${sigtasBanner(a)}
       <div id="msg"></div>
       <div class="detail-grid">
         <div class="card">${U.renderDataView(S, a.data || {})}</div>
         <div class="side">
           <div class="card"><h3 style="margin-top:0">Actions</h3><div class="actions">${actions || '<span class="muted small">No actions available.</span>'}</div>
             ${a.verified_by_name ? `<p class="small muted">Verified by ${U.esc(a.verified_by_name)} · ${U.fmtDateTime(a.verified_at)}</p>` : ''}</div>
+          ${dupCard(a)}
           <div class="card"><h3 style="margin-top:0">Documents (${a.documents.length})</h3>
             ${a.documents.length ? `<ul class="audit">${a.documents.map((d, i) => `<li><a href="#" data-doc="${i}">${U.esc(d.file_name)}</a><br><span>${U.esc(labelFor(S, d.doc_type))} · ${Math.round((d.size_bytes || 0) / 1024)} KB</span></li>`).join('')}</ul>`
               : '<p class="small muted">No documents were uploaded. Ask the applicant to bring proof of identity to an IRC office.</p>'}</div>
@@ -109,10 +132,41 @@
       </div>`;
     el.onclick = onDetailClick;
   }
+  const DUP = { pending: ['Not checked yet', 's-submitted'], clear: ['No match in SIGTAS', 's-verified'],
+    possible_duplicate: ['Possible duplicate in SIGTAS', 's-rejected'], error: ['Check failed', 's-info_requested'] };
+  function dupCard(a) {
+    const [lab, cls] = DUP[a.core_dup_status] || DUP.pending;
+    const ms = a.core_dup_matches || [], pd = a.portal_duplicates || [];
+    return `<div class="card"><h3 style="margin-top:0">Duplicate checks</h3>
+      <p style="margin:0 0 6px"><b>SIGTAS copy:</b> <span class="badge ${cls}">${lab}</span>
+        ${a.core_dup_checked_at ? `<br><span class="small muted">Checked ${U.fmtDateTime(a.core_dup_checked_at)}</span>` : ''}</p>
+      ${ms.length ? `<table class="data"><tr><th>TIN</th><th>Name in SIGTAS</th><th>Matched on</th></tr>${ms.map(m =>
+        `<tr><td><b>${U.esc(m.tin)}</b></td><td>${U.esc(m.name || '')}${m.status ? `<br><span class="small muted">${U.esc(m.status)}</span>` : ''}</td><td class="small">${U.esc(m.matched_on || '')}</td></tr>`).join('')}</table>
+        <p class="small">If this is the same taxpayer, reject the application and tell the applicant their existing TIN.</p>` : ''}
+      ${a.core_dup_status === 'error' && a.core_last_error ? `<p class="small" style="color:var(--red)">${U.esc(a.core_last_error)}</p>` : ''}
+      ${!['issued', 'issuing', 'rejected'].includes(a.status) ? '<button class="btn sm" id="recheck">Check SIGTAS again</button>' : ''}
+      <p style="margin:12px 0 6px"><b>Other portal applications:</b> ${pd.length ? '' : '<span class="small muted">none found</span>'}</p>
+      ${pd.length ? `<ul class="audit">${pd.map(d => `<li><a href="#/app/${encodeURIComponent(d.id)}">${U.esc(d.reference_no)}</a> ${U.badge(d.status)} ${d.tin ? 'TIN ' + U.esc(d.tin) : ''}<br><span>${U.esc(d.applicant_name)} · ${U.esc(d.matched_on)}</span></li>`).join('')}</ul>` : ''}
+    </div>`;
+  }
+  function sigtasBanner(a) {
+    if (a.status === 'issuing') {
+      if (a.core_link_status === 'not_found') return `<div class="alert err"><b>Not found in SIGTAS.</b> ${U.esc(a.core_last_error || '')}. Check the SIGTAS batch upload log. If SIGTAS rejected it, take it out of the SIGTAS process and correct or reject the application.</div>`;
+      if (a.core_link_status === 'conflict') return `<div class="alert err"><b>Matching problem:</b> ${U.esc(a.core_last_error || '')}</div>`;
+      if (a.batch_exported_at) return `<div class="alert info">Sent to SIGTAS in batch <b>${U.esc((a.batch && a.batch.batch_no) || '')}</b> on ${U.fmtDateTime(a.batch_exported_at)}. Waiting for the next SIGTAS extract.${a.core_last_error ? '<br><span class="small">' + U.esc(a.core_last_error) + '</span>' : ''}</div>`;
+      return '<div class="alert info">Approved. It will be included in tonight\'s SIGTAS batch file.</div>';
+    }
+    if (a.status === 'verified' && a.core_last_error) return `<div class="alert err">${U.esc(a.core_last_error)}</div>`;
+    if (a.status === 'issued' && a.core_link_status === 'registered') return '<div class="small muted" style="margin-bottom:8px">TIN taken from the SIGTAS extract. The official certificate is printed from SIGTAS.</div>';
+    return '';
+  }
   const labelFor = (S, k) => { for (const s of S.sections) for (const f of s.fields) if (f.name === k) return f.label; return k; };
   const SMS_BADGE = { sent: 's-verified', queued: 's-submitted', sending: 's-submitted', failed: 's-rejected', skipped: 's-under_review' };
   const actionLabel = a => a.startsWith('status:') ? 'Status → ' + (U.STATUS[a.slice(7)] || a.slice(7))
-    : ({ submitted: 'Application submitted', notes_saved: 'Checklist / notes saved', tin_issued: 'TIN & certificate issued', certificate_printed: 'Certificate printed', sms_resent: 'SMS resent' }[a] || a);
+    : ({ approved_for_sigtas: 'Approved for SIGTAS registration', sent_to_sigtas: 'Sent to SIGTAS (batch)', sigtas_not_found: 'Not found in SIGTAS extract',
+         returned_from_batch: 'Taken out of SIGTAS process', core_duplicate_check: 'SIGTAS duplicate check', core_check_requested: 'SIGTAS check requested',
+         tin_requested_from_core: 'TIN requested from core system', core_registration_failed: 'Core registration failed', core_tin_confirmed: 'TIN checked in SIGTAS',
+         submitted: 'Application submitted', notes_saved: 'Checklist / notes saved', tin_issued: 'TIN & certificate issued', certificate_printed: 'Certificate printed', sms_resent: 'SMS resent' }[a] || a);
   const checklist = () => { const S = window.TIN_FORMS[cur.app_type]; const o = {}; U.$$('[data-ck]').forEach(c => { if (c.checked) o[S.poiChecklist[+c.dataset.ck]] = true; }); return o; };
 
   async function onDetailClick(e) {
@@ -136,6 +190,18 @@
       return;
     }
     if (t.id === 'issue') return issueModal();
+    if (t.id === 'recheck') {
+      try { await API.requestCoreCheck(cur.id); await openApp(cur.id); U.toast('Check requested. The result appears here within a minute (when the SIGTAS link is connected).'); }
+      catch (err) { U.toast(err.message, 'err'); }
+      return;
+    }
+    if (t.id === 'unbatch') {
+      const why = prompt('Why is this application being taken out of the SIGTAS process? (e.g. rejected by SIGTAS batch upload: invalid ID number)');
+      if (!why) return;
+      try { await API.returnFromBatch(cur.id, why); await openApp(cur.id); U.toast('Returned to "verified". Correct and approve again, or reject.'); }
+      catch (err) { U.toast(err.message, 'err'); }
+      return;
+    }
     if (t.dataset.to) {
       const to = t.dataset.to;
       if (to === 'verified') {
@@ -175,23 +241,39 @@
       r.innerHTML = ''; await change(to, { message: m });
     };
   }
-  function issueModal() {
+  async function issueModal() {
     const d = U.certDefaults(cur);
-    const r = modal(`<h2 style="margin-top:0">Issue TIN &amp; certificate</h2>
-      <p class="small muted">Check the details exactly as they should appear on the Taxpayer Registration Certificate. The TIN and certificate number are generated automatically.</p>
+    if (!link) { try { link = await API.integrationStatus(); } catch {} }
+    const mode = (link && link.tin_source) || 'local';
+    const strict = mode !== 'local' || (link && link.require_core_check);
+    const pdIssued = (cur.portal_duplicates || []).filter(x => x.status === 'issued' || x.status === 'issuing');
+    const needOverride = pdIssued.length || (strict && cur.core_dup_status !== 'clear');
+    const title = mode === 'batch' ? 'Approve for SIGTAS registration' : 'Issue TIN &amp; certificate';
+    const intro = { batch: 'The application goes into tonight\'s SIGTAS batch file. SIGTAS creates the TIN and prints the certificate. The TIN is recorded here and texted to the taxpayer when it appears in the next SIGTAS extract. Check the details below, because they are sent to SIGTAS.',
+      core: 'The TIN is requested from the core tax system.', manual: 'Register the taxpayer in SIGTAS first, then enter the TIN it gave.',
+      local: 'TEST numbering: the TIN and certificate number are generated by the portal.' }[mode] || '';
+    const r = modal(`<h2 style="margin-top:0">${title}</h2>
+      <p class="small muted">${intro}</p>
+      ${needOverride ? `<div class="alert err">${pdIssued.length ? `Another portal application for the same person / entity already has a TIN (${pdIssued.map(x => U.esc(x.reference_no)).join(', ')}).<br>` : ''}
+        ${strict && cur.core_dup_status !== 'clear' ? `SIGTAS duplicate check: <b>${U.esc((DUP[cur.core_dup_status] || DUP.pending)[0])}</b>.` : ''}
+        To continue anyway you must record why.</div>` : ''}
       <div class="fgrid">
+        ${mode === 'manual' ? '<div class="f full"><label for="ctin">TIN from SIGTAS (9 digits)</label><input type="text" id="ctin" inputmode="numeric" maxlength="12"></div>' : ''}
+        ${needOverride ? '<div class="f full"><label for="cover">Override reason (recorded in the audit trail)</label><textarea id="cover"></textarea></div>' : ''}
         <div class="f full"><label for="cn">Name of business / individual</label><input type="text" id="cn" value="${U.esc(d.name)}"></div>
         <div class="f full"><label for="ca">Registered address</label><textarea id="ca">${U.esc(d.address)}</textarea></div>
         <div class="f full"><label for="cnat">Nature of business / individual situation</label><input type="text" id="cnat" value="${U.esc(d.nature || '')}"></div>
         <div class="f full"><label for="cauth">Issuing authority</label><input type="text" id="cauth" value="${U.esc(officer.office || C.ISSUING_AUTHORITY_DEFAULT)}"></div>
       </div>
-      <div class="actions" style="margin-top:14px"><button class="btn primary" id="iss-ok">Issue TIN</button><button class="btn" data-close>Cancel</button></div>`);
+      <div class="actions" style="margin-top:14px"><button class="btn primary" id="iss-ok">${mode === 'batch' ? 'Approve for SIGTAS' : 'Issue TIN'}</button><button class="btn" data-close>Cancel</button></div>`);
     r.querySelector('#iss-ok').onclick = async ev => {
-      const cert = { name: r.querySelector('#cn').value, address: r.querySelector('#ca').value, nature: r.querySelector('#cnat').value, authority: r.querySelector('#cauth').value };
+      const cert = { name: r.querySelector('#cn').value, address: r.querySelector('#ca').value, nature: r.querySelector('#cnat').value, authority: r.querySelector('#cauth').value,
+        tin: r.querySelector('#ctin') ? r.querySelector('#ctin').value : null, override: r.querySelector('#cover') ? r.querySelector('#cover').value.trim() : null };
+      if (needOverride && (cert.override || '').length < 10) return alert('Please give an override reason (at least a short sentence).');
       if (!cert.name.trim() || !cert.address.trim() || !cert.nature.trim()) return alert('Name, address and nature of business are required.');
-      if (!confirm(`Issue a TIN to ${cert.name.toUpperCase()}? This cannot be undone.`)) return;
+      if (!confirm(mode === 'batch' ? `Approve ${cert.name.toUpperCase()} for registration in SIGTAS?` : `Issue a TIN to ${cert.name.toUpperCase()}? This cannot be undone.`)) return;
       ev.target.disabled = true;
-      try { const res = await API.issueTin(cur.id, cert); r.innerHTML = ''; await openApp(cur.id); U.toast(`TIN ${res.tin} issued. Certificate ${res.certificate_no}.`); }
+      try { const res = await API.issueTin(cur.id, cert); r.innerHTML = ''; await openApp(cur.id); U.toast(res.status === 'issuing' ? 'Approved. It will go to SIGTAS in tonight\'s batch.' : `TIN ${res.tin} issued. Certificate ${res.certificate_no}.`); }
       catch (err) { ev.target.disabled = false; alert(err.message); }
     };
   }

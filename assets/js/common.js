@@ -17,7 +17,7 @@
   U.fmtDateTime = v => v ? new Date(v).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   U.STATUS = {
     submitted: 'Submitted', under_review: 'Under review', info_requested: 'More information needed',
-    verified: 'Verified – awaiting issue', rejected: 'Rejected', issued: 'TIN issued',
+    verified: 'Verified – awaiting issue', rejected: 'Rejected', issuing: 'Approved – being registered', issued: 'TIN issued',
   };
   U.badge = s => `<span class="badge s-${U.esc(s)}">${U.esc(U.STATUS[s] || s)}</span>`;
   U.typeLabel = t => t === 'individual' ? 'Individual (TIN2)' : 'Non-individual (TIN1)';

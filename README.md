@@ -28,6 +28,7 @@ verify page (certificate no.) ◀────── confirms the certificate is 
 | `verify.html` | Public | Verify a certificate number |
 | `officer/index.html` | IRC staff | Sign-in, work queue, review, verify, issue |
 | `officer/certificate.html` | IRC staff | Printable Taxpayer Registration Certificate |
+| `bridge/` | IRC ICT | Core tax bridge for the isolated server (SIGTAS copy, duplicate checks, batch files) |
 
 ### Controls built into the database (`supabase/schema.sql`)
 - The public key **cannot read any table**. Applicants can only call narrow functions: submit, attach documents (within 2 hours of submitting), check status (needs reference **and** e-mail) and verify a certificate.
@@ -36,6 +37,9 @@ verify page (certificate no.) ◀────── confirms the certificate is 
 - **Maker-checker:** only a `supervisor` or `admin` can issue a TIN, and not on an application they verified themselves (an `admin` can override this).
 - Issued records are locked. Every action (submit, review, verify, issue, print) is written to `audit_log`.
 - ID documents sit in a **private** bucket; officers open them through 5-minute signed links.
+
+### Link to SIGTAS (`bridge/`)
+A small service on IRC's **isolated server** holds a daily copy of SIGTAS registrations. It **checks every application for duplicates** (by NID, passport, licence, IPA numbers, or name plus date of birth), writes approved registrations to a **nightly batch file** for upload to SIGTAS, and **matches the next day's extract** so the TIN SIGTAS created is recorded in the portal and texted to the taxpayer. SIGTAS is never exposed to the internet. Setup: [bridge/README.md](bridge/README.md).
 
 ### SMS updates to the taxpayer (`supabase/sms_notifications.sql`, `supabase/functions/send-sms`)
 If the applicant opts in, they get a text message every time their application status changes: submitted, under review, more information needed, verified, rejected, and TIN issued (with the TIN number). A database trigger queues each message and an Edge Function sends it through Digicel/Vodafone PNG (any HTTP SMS API), Twilio, or a dry-run log. Failed messages are retried, and officers can see each message and resend it. An SMS problem never blocks the review workflow. Setup: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#3-sms-notifications-to-taxpayers).
@@ -55,6 +59,6 @@ See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for the steps. In short: create
 - **Form fields / wording:** `assets/js/forms-schema.js` (the forms, the review screen and the officer view all read from this file).
 - **Logos on the certificate:** add `assets/img/png-crest.png` and `assets/img/irc-logo.png` (official IRC artwork).
 - **Certificate layout:** `officer/certificate.html`.
-- **TIN numbering:** `next_tin()` and the sequences in `supabase/schema.sql`. This must be aligned with IRC's core tax system before go-live (see the deployment guide).
+- **TIN source:** `integration_config.tin_source`. Use `local` for testing; `batch` (SIGTAS creates the TIN) for production.
 
 No build step is needed: the site is plain HTML, CSS and JavaScript. The only library is `supabase-js`, loaded from a CDN when a database is configured.

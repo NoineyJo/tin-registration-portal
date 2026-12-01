@@ -34,7 +34,7 @@ U.$('#f').addEventListener('submit', async e => {
     const r = await API.getStatus(U.$('#ref').value, U.$('#email').value);
     if (!r) { out.innerHTML = '<div class="alert err">No application found with that reference number and e-mail address.</div>'; return; }
     const steps = ['submitted', 'under_review', 'verified', 'issued'];
-    const idx = r.status === 'info_requested' ? 1 : steps.indexOf(r.status);
+    const idx = r.status === 'info_requested' ? 1 : r.status === 'issuing' ? 3 : steps.indexOf(r.status);
     out.innerHTML = `<div class="card">
       <p style="margin-top:0"><b>${U.esc(r.reference_no)}</b> · ${U.esc(U.typeLabel(r.app_type))}<br>${U.esc(r.applicant_name)}</p>
       <p>Status: ${U.badge(r.status)}</p>
@@ -42,6 +42,7 @@ U.$('#f').addEventListener('submit', async e => {
         `<li class="${i < idx ? 'done' : i === idx ? 'current' : ''}">${s}</li>`).join('')}</ol>` : ''}
       ${r.status === 'issued' ? `<div class="alert ok">Your TIN is <b style="font-size:18px">${U.esc(r.tin)}</b><br>Certificate number: ${U.esc(r.certificate_no)}</div>` : ''}
       ${r.applicant_message ? `<div class="alert ${r.status === 'rejected' ? 'err' : 'info'}"><b>Message from IRC:</b><br>${U.esc(r.applicant_message).replace(/\n/g, '<br>')}</div>` : ''}
+      ${r.status === 'issuing' ? '<div class="alert info">Your application has been approved. Your TIN is being created in the IRC tax system – this normally takes 1–2 working days. We will notify you when it is ready.</div>' : ''}
       ${r.status === 'info_requested' ? '<p class="small">Please reply by e-mail or visit your nearest IRC office with the requested information, quoting your reference number.</p>' : ''}
       <p class="small muted">Submitted ${U.fmtDateTime(r.submitted_at)} · Last updated ${U.fmtDateTime(r.updated_at)}</p></div>`;
   } catch (err) { out.innerHTML = `<div class="alert err">${U.esc(err.message)}</div>`; }
