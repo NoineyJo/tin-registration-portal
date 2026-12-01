@@ -16,6 +16,14 @@
   const has = (d, k) => !!(d[k] && String(d[k]).trim());
   const DOCS_HELP = 'PDF, JPG or PNG, up to 5 MB each. You can select several files.';
   const TIN_PATTERN = { pattern: '^[0-9]{6,12}$', patternMsg: 'Enter digits only (no spaces).' };
+  // SMS opt-in + mobile number. The number is checked with SMS.normalize (same rule as the database).
+  const SMS_FIELDS = phoneField => [
+    { name: 'sms_opt_in', label: 'Send me SMS (text message) updates when my application status changes', type: 'check', w: 'full', default: true },
+    { name: 'sms_mobile', label: 'Mobile number for SMS', type: 'tel', required: true, w: 'third', show: d => !!d.sms_opt_in,
+      help: 'PNG mobile, 8 digits, e.g. 7123 4567. Overseas numbers: start with + and the country code.',
+      validate: v => window.SMS && !SMS.normalize(v) ? 'Enter a valid mobile number (8-digit PNG mobile, e.g. 7123 4567).' : null,
+      copyFrom: phoneField },
+  ];
 
   // =========================================================================
   //  TIN2 – INDIVIDUAL
@@ -67,6 +75,7 @@
         { name: 'work_ext', label: 'Ext.', type: 'text', w: 'third' },
         { name: 'email', label: 'E-mail address', type: 'email', required: true, w: 'third',
           help: 'We send updates to this address. You also need it to check your application status.' },
+        ...SMS_FIELDS('phone1'),
       ]},
 
       { id: 'identification', title: 'Identification (Proof of Identity)',
@@ -257,6 +266,7 @@
         { name: 'main_contact_email', label: 'Main contact e-mail', type: 'email', required: true, w: 'third' },
         { name: 'main_contact_phone1', label: 'Phone number 1', type: 'tel', required: true, w: 'third' },
         { name: 'main_contact_phone2', label: 'Phone number 2', type: 'tel', w: 'third' },
+        ...SMS_FIELDS('main_contact_phone1'),
         { type: 'info', html: '<b>Second contact</b> (optional)', blue: true },
         { name: 'second_contact_name', label: 'Second contact name', type: 'text' },
         { name: 'second_contact_title', label: 'Contact title', type: 'select', options: CONTACT_TITLES, show: d => has(d, 'second_contact_name') },

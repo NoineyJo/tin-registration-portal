@@ -79,6 +79,7 @@
         continue;
       }
       const key = prefix + f.name;
+      if (f.copyFrom && !prefix && !data[f.name] && data[f.copyFrom]) data[f.name] = data[f.copyFrom];
       h += fieldHtml(f, f.type === 'file' ? null : data[f.name], key, state.errors[key]);
     }
     return h;
@@ -134,6 +135,14 @@
     else if (el.type === 'radio') { if (!el.checked) return; v = el.value; }
     else v = el.value;
     setPath(key, v);
+    // pre-fill dependent fields (e.g. SMS mobile from phone number 1) while they are still empty
+    for (const f of steps[state.step].fields) {
+      if (f.copyFrom === key && shown(f, state.data) && !state.data[f.name + '_touched']) {
+        state.data[f.name] = v;
+        const t = root.querySelector(`[data-key="${f.name}"]`); if (t) t.value = v;
+      }
+      if (f.copyFrom && f.name === key) state.data[key + '_touched'] = true;
+    }
     saveDraft();
     delete state.errors[key];
     const w = root.querySelector(`[data-wrap="${CSS.escape(key)}"]`);
@@ -190,6 +199,7 @@
     if (f.type === 'date' && f.future && v < today) errs[key] = 'This document has expired.';
     if (f.type === 'number' && f.min !== undefined && +v < f.min) errs[key] = `Minimum is ${f.min}.`;
     if (f.type === 'number' && f.max !== undefined && +v > f.max) errs[key] = `Maximum is ${f.max}.`;
+    if (!errs[key] && f.validate) { const m = f.validate(v, state.data); if (m) errs[key] = m; }
   }
   function validateSection(s) {
     const errs = {};
@@ -262,6 +272,7 @@
       <p>Thank you. Your application has been submitted to the Internal Revenue Commission for review.</p>
       <p>Your reference number:</p><p><span class="refbox">${U.esc(app.reference_no)}</span></p>
       <p>Keep this number. You can check progress at any time using the reference number and the e-mail address <b>${U.esc(email)}</b>.</p>
+      ${state.data.sms_opt_in && window.SMS && SMS.normalize(state.data.sms_mobile) ? `<p>We will also send SMS updates to <b>${U.esc(SMS.normalize(state.data.sms_mobile))}</b> when the status changes.</p>` : ''}
       ${failed.length ? `<div class="alert err"><b>Some documents could not be uploaded:</b><br>${failed.map(U.esc).join('<br>')}<br>Please bring these documents to your nearest IRC office and quote your reference number.</div>` : (all.length ? `<div class="alert ok">${all.length} document(s) uploaded.</div>` : '')}
       <h3>What happens next</h3>
       <ol class="tight"><li>An IRC officer reviews your details and proof of identity.</li>

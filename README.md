@@ -37,12 +37,16 @@ verify page (certificate no.) ◀────── confirms the certificate is 
 - Issued records are locked. Every action (submit, review, verify, issue, print) is written to `audit_log`.
 - ID documents sit in a **private** bucket; officers open them through 5-minute signed links.
 
+### SMS updates to the taxpayer (`supabase/sms_notifications.sql`, `supabase/functions/send-sms`)
+If the applicant opts in, they get a text message every time their application status changes: submitted, under review, more information needed, verified, rejected, and TIN issued (with the TIN number). A database trigger queues each message and an Edge Function sends it through Digicel/Vodafone PNG (any HTTP SMS API), Twilio, or a dry-run log. Failed messages are retried, and officers can see each message and resend it. An SMS problem never blocks the review workflow. Setup: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#3-sms-notifications-to-taxpayers).
+
 ## Try it now (demo mode)
 With no database configured, the site runs in **demo mode** and keeps its data in the browser only.
 1. Open the site and submit a test application.
 2. Go to `officer/index.html` and sign in as `officer@irc.gov.pg` with the password `demo1234`. Start the review, tick the checklist and click **Mark as verified**.
 3. Sign out, then sign in as `supervisor@irc.gov.pg` (password `demo1234`), open the application and click **Issue TIN & certificate**.
 4. Click **View / print certificate**. **Load sample data** adds two example applications.
+5. The **SMS to taxpayer** panel on each application shows the messages that would be sent. In demo mode nothing is actually sent.
 
 ## Set up the real database
 See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for the steps. In short: create a Supabase project, run `supabase/schema.sql`, create the officer logins, then set the `SUPABASE_URL` and `SUPABASE_ANON_KEY` repository variables. Each push redeploys the site.

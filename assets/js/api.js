@@ -40,13 +40,14 @@
       },
       async getApplication(id) {
         const app = ok(await sb.from('applications').select('*').eq('id', id).single());
-        const [docs, audit, officers] = await Promise.all([
+        const [docs, audit, officers, sms] = await Promise.all([
           sb.from('application_documents').select('*').eq('application_id', id).order('uploaded_at'),
           sb.from('audit_log').select('*').eq('application_id', id).order('at'),
           sb.from('officers').select('user_id,full_name'),
+          sb.from('notifications').select('*').eq('application_id', id).order('created_at'),
         ]);
         const names = Object.fromEntries((officers.data || []).map(o => [o.user_id, o.full_name]));
-        return { ...app, documents: ok(docs), audit: ok(audit),
+        return { ...app, documents: ok(docs), audit: ok(audit), notifications: sms.error ? [] : sms.data,
           verified_by_name: names[app.verified_by], issued_by_name: names[app.issued_by] };
       },
       async documentUrl(doc) { return ok(await sb.storage.from('poi-documents').createSignedUrl(doc.storage_path, 300)).signedUrl; },
@@ -59,6 +60,7 @@
           p_nature: cert.nature, p_authority: cert.authority }));
       },
       async logPrint(id) { await sb.rpc('log_certificate_print', { p_id: id }); },
+      async resendSms(notificationId, recipient) { ok(await sb.rpc('resend_sms', { p_notification_id: notificationId, p_recipient: recipient || null })); },
     };
   }
 
@@ -66,8 +68,17 @@
   function DemoBackend() {
     const KEY = 'tinportal_demo_v1';
     const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } };
-    const fresh = () => ({ apps: [], docs: [], audit: [], seq: { ref: 0, tinI: 100000000, tinN: 500000000, cert: 130000000 } });
+    const fresh = () => ({ apps: [], docs: [], audit: [], sms: [], seq: { ref: 0, tinI: 100000000, tinN: 500000000, cert: 130000000 } });
     let db = load() || fresh();
+    db.sms = db.sms || [];
+    // Simulates the database trigger + sender: messages are logged, NOT really sent in demo mode.
+    const queueSms = app => {
+      const base = (window.U && U.url('')) ? U.url('').replace(/\/$/, '') : '';
+      const n = window.SMS.build(app, base);
+      db.sms.push({ id: uuid(), application_id: app.id, ...n, status: n.status === 'queued' ? 'sent' : 'skipped',
+        provider: n.status === 'queued' ? 'demo (not actually sent)' : null, attempts: n.status === 'queued' ? 1 : 0,
+        created_at: now(), sent_at: n.status === 'queued' ? now() : null });
+    };
     const save = () => localStorage.setItem(KEY, JSON.stringify(db));
     const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2));
     const now = () => new Date().toISOString();
@@ -89,7 +100,7 @@
         const app = { id: uuid(), reference_no: ref, app_type: type, reason: data.reason, applicant_name: S.name,
           email: (S.email || '').toLowerCase(), phone: data.phone1 || data.main_contact_phone1, data, status: 'submitted',
           poi_checklist: {}, internal_notes: '', applicant_message: '', submitted_at: now(), updated_at: now() };
-        db.apps.push(app); audit(app.id, 'submitted', { reference_no: ref }); save();
+        db.apps.push(app); audit(app.id, 'submitted', { reference_no: ref }); queueSms(app); save();
         return delay({ id: app.id, reference_no: ref });
       },
       async uploadDocument(app, file, docType) {
@@ -127,7 +138,15 @@
       async getApplication(id) {
         need(); const a = db.apps.find(x => x.id === id); if (!a) throw new Error('Application not found');
         return delay({ ...a, documents: db.docs.filter(d => d.application_id === id), audit: db.audit.filter(x => x.application_id === id),
-          verified_by_name: a.verified_by_name, issued_by_name: a.issued_by_name });
+          verified_by_name: a.verified_by_name, issued_by_name: a.issued_by_name,
+          notifications: db.sms.filter(x => x.application_id === id) });
+      },
+      async resendSms(nid, recipient) {
+        const o = need(); const n = db.sms.find(x => x.id === nid);
+        const to = window.SMS.normalize(recipient || n.recipient);
+        if (!to) throw new Error('Enter a valid mobile number');
+        db.sms.push({ ...n, id: uuid(), recipient: to, status: 'sent', error: null, provider: 'demo (not actually sent)', attempts: 1, created_at: now(), sent_at: now() });
+        audit(n.application_id, 'sms_resent', { to }, o); save();
       },
       async documentUrl(doc) { if (!doc.dataUrl) throw new Error('In demo mode only files under 400 KB can be opened.'); return doc.dataUrl; },
       async setStatus(id, status, { note, message, checklist } = {}) {
@@ -143,7 +162,9 @@
         if (message) a.applicant_message = message;
         if (status === 'verified' && from !== 'verified') { a.verified_by = o.id; a.verified_by_name = o.full_name; a.verified_at = now(); }
         if (status === 'under_review') { a.verified_by = null; a.verified_by_name = null; a.verified_at = null; }
-        audit(id, status === from ? 'notes_saved' : 'status:' + status, { from, to: status, note, message }, o); save();
+        audit(id, status === from ? 'notes_saved' : 'status:' + status, { from, to: status, note, message }, o);
+        if (status !== from) queueSms(a);
+        save();
       },
       async issueTin(id, cert) {
         const o = need(); const a = db.apps.find(x => x.id === id);
@@ -156,7 +177,7 @@
           cert_nature: (cert.nature || '').trim().toUpperCase(), cert_authority: (cert.authority || 'IRC HEAD OFFICE').trim().toUpperCase(),
           issued_by: o.id, issued_by_name: o.full_name, issued_at: now(), updated_at: now(),
           applicant_message: (a.applicant_message ? a.applicant_message + '\n' : '') + `Your TIN has been issued. Collect your certificate from ${cert.authority || 'IRC HEAD OFFICE'} or check your e-mail.` });
-        audit(id, 'tin_issued', { tin: a.tin, certificate_no: a.certificate_no }, o); save();
+        audit(id, 'tin_issued', { tin: a.tin, certificate_no: a.certificate_no }, o); queueSms(a); save();
         return { tin: a.tin, certificate_no: a.certificate_no };
       },
       async logPrint(id) { const o = need(); audit(id, 'certificate_printed', null, o); save(); },

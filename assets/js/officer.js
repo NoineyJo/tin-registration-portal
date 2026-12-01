@@ -96,14 +96,23 @@
             <div class="f full" style="margin-top:10px"><label for="note">Internal notes (not visible to applicant)</label><textarea id="note" ${locked ? 'disabled' : ''}>${U.esc(a.internal_notes || '')}</textarea></div>
             ${locked ? '' : '<div class="actions" style="margin-top:8px"><button class="btn sm" id="save-notes">Save checklist &amp; notes</button></div>'}
             ${a.applicant_message ? `<p class="small"><b>Last message to applicant:</b><br>${U.esc(a.applicant_message).replace(/\n/g, '<br>')}</p>` : ''}</div>
+          <div class="card"><h3 style="margin-top:0">SMS to taxpayer (${(a.notifications || []).length})</h3>
+            ${(a.notifications || []).length ? `<ul class="audit">${a.notifications.slice().reverse().map(n => `<li>
+              <span class="badge ${SMS_BADGE[n.status] || ''}">${U.esc(n.status)}</span> <b>${U.esc(U.STATUS[n.event] || n.event)}</b>
+              ${n.recipient ? '→ ' + U.esc(n.recipient) : ''}<br><span>${U.fmtDateTime(n.sent_at || n.created_at)}${n.provider ? ' · ' + U.esc(n.provider) : ''}</span>
+              <div class="small" style="margin:3px 0">${U.esc(n.body)}</div>
+              ${n.error ? `<div class="small" style="color:var(--red)">${U.esc(n.error)}</div>` : ''}
+              ${['failed', 'skipped', 'sent'].includes(n.status) ? `<button class="btn sm" data-resend="${U.esc(n.id)}">Resend</button>` : ''}</li>`).join('')}</ul>`
+              : '<p class="small muted">No SMS messages yet.</p>'}</div>
           <div class="card"><h3 style="margin-top:0">History</h3><ul class="audit">${a.audit.map(x => `<li><b>${U.esc(actionLabel(x.action))}</b> – ${U.esc(x.actor_name || '')}<br><span>${U.fmtDateTime(x.at)}${x.detail && x.detail.message ? ' · “' + U.esc(x.detail.message) + '”' : ''}${x.detail && x.detail.note ? ' · note: ' + U.esc(x.detail.note) : ''}</span></li>`).join('')}</ul></div>
         </div>
       </div>`;
     el.onclick = onDetailClick;
   }
   const labelFor = (S, k) => { for (const s of S.sections) for (const f of s.fields) if (f.name === k) return f.label; return k; };
+  const SMS_BADGE = { sent: 's-verified', queued: 's-submitted', sending: 's-submitted', failed: 's-rejected', skipped: 's-under_review' };
   const actionLabel = a => a.startsWith('status:') ? 'Status → ' + (U.STATUS[a.slice(7)] || a.slice(7))
-    : ({ submitted: 'Application submitted', notes_saved: 'Checklist / notes saved', tin_issued: 'TIN & certificate issued', certificate_printed: 'Certificate printed' }[a] || a);
+    : ({ submitted: 'Application submitted', notes_saved: 'Checklist / notes saved', tin_issued: 'TIN & certificate issued', certificate_printed: 'Certificate printed', sms_resent: 'SMS resent' }[a] || a);
   const checklist = () => { const S = window.TIN_FORMS[cur.app_type]; const o = {}; U.$$('[data-ck]').forEach(c => { if (c.checked) o[S.poiChecklist[+c.dataset.ck]] = true; }); return o; };
 
   async function onDetailClick(e) {
@@ -119,6 +128,13 @@
       return;
     }
     if (t.id === 'save-notes') return change(cur.status, {});
+    if (t.dataset.resend) {
+      const n = cur.notifications.find(x => x.id === t.dataset.resend);
+      const to = prompt('Send this SMS again to which mobile number?', n.recipient || (cur.data && cur.data.sms_mobile) || cur.phone || '');
+      if (to === null) return;
+      try { await API.resendSms(n.id, to); await openApp(cur.id); U.toast('SMS queued for sending.'); } catch (err) { U.toast(err.message, 'err'); }
+      return;
+    }
     if (t.id === 'issue') return issueModal();
     if (t.dataset.to) {
       const to = t.dataset.to;
@@ -184,7 +200,7 @@
   async function seed() {
     await API.submitApplication('individual', { reason: 'register', title: 'Ms', sex: 'F', last_name: 'Kila', first_name: 'Mary', middle_name: 'Ruth',
       dob: '1991-04-12', place_of_birth: 'Alotau', province_of_birth: 'Milne Bay', nationality: 'Papua New Guinean', occupation: 'Nurse',
-      marital_status: 'Single', phone1: '+675 7123 4567', email: 'mary.kila@example.com', nid_no: 'NID-0012345', nid_expiry: '2030-01-01',
+      marital_status: 'Single', phone1: '+675 7123 4567', email: 'mary.kila@example.com', sms_opt_in: true, sms_mobile: '7123 4567', nid_no: 'NID-0012345', nid_expiry: '2030-01-01',
       poi_files: ['national-id.pdf'], resident: 'yes', home_section: '45', home_lot: '12', home_street: 'Gerehu Stage 2', home_city: 'Port Moresby',
       home_province: 'National Capital District', home_country: 'Papua New Guinea', mail_pobox: '2231', mail_city: 'Boroko', mail_postcode: '111',
       mail_province: 'National Capital District', mail_country: 'Papua New Guinea', has_bank: 'yes', bank_account_name: 'Mary R Kila',
@@ -192,7 +208,7 @@
       occupation_activity: 'Salary & wage earner', activity_start: '2015-02-01', declaration: true, signed_name: 'Mary Ruth Kila', form_code: 'TIN2' });
     await API.submitApplication('non_individual', { reason: 'register', entity_type: 'Company', main_enterprise: 'yes', registered_name: 'Kumul Freight Services Limited',
       trading_name: 'Kumul Freight', business_reg_date: '2025-08-01', activity_start: '2025-09-01', main_contact_name: 'Peter Wari',
-      main_contact_title: 'Public Officer', main_contact_email: 'accounts@kumulfreight.example', main_contact_phone1: '+675 325 0000', has_agent: 'no',
+      main_contact_title: 'Public Officer', main_contact_email: 'accounts@kumulfreight.example', main_contact_phone1: '+675 325 0000', sms_opt_in: true, sms_mobile: '7654 3210', has_agent: 'no',
       extract_no: '1-123456', extract_issue: '2025-08-01', extract_place: 'POM', entity_docs: ['certificate-of-incorporation.pdf'],
       ho_section: '38', ho_lot: '5', ho_street: 'Kennedy Road, Gordons', ho_pobox: '1437', ho_city: 'Port Moresby', ho_postcode: '121',
       ho_province: 'National Capital District', ho_country: 'Papua New Guinea', main_activity: 'Land transport', employees: '24',
